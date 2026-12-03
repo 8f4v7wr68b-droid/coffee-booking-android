@@ -1,7 +1,10 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -10,5 +13,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
       - run: gradle :app:assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk coffee-booking.apk
       - uses: actions/upload-artifact@v4
-        with: { name: coffee-booking-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: coffee-booking-apk, path: coffee-booking.apk }
+      - name: Publish APK to the apk branch
+        run: |
+          mkdir out && cp coffee-booking.apk out/ && cd out
+          git init -q -b apk && git add coffee-booking.apk
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "APK ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk
