@@ -3,7 +3,9 @@ package kz.coffee.booking;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -44,9 +46,32 @@ public class MainActivity extends Activity {
                 v.evaluateJavascript(HIDE_HOSTESS, null);
             }
         });
+        web.addJavascriptInterface(new Bridge(), "AndroidApp");
+        ReminderReceiver.restoreAll(this);
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("file:///android_asset/index.html");
         setContentView(web);
+    }
+
+    /** Мост для страницы: напоминание за 2 часа до брони. */
+    class Bridge {
+        @JavascriptInterface
+        public void remind(String code, double at, String title, String text) {
+            ReminderReceiver.schedule(MainActivity.this, code, (long) at, title, text);
+            askNotifications();
+        }
+        @JavascriptInterface
+        public void cancelReminder(String code) {
+            ReminderReceiver.cancel(MainActivity.this, code);
+        }
+    }
+
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33)
+            runOnUiThread(() -> {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            });
     }
 
     @Override
