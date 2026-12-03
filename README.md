@@ -1,9 +1,18 @@
-# Приложение «Бронь столика» (Android)
+# Приложения кофейни (Android)
 
-Гостевое приложение: сайт брони из booking-site/ внутри WebView. Кнопка «Хостес» скрыта.
-Брони хранятся на телефоне (localStorage), сервера пока нет.
+Два приложения в одном проекте:
 
-Сборка:
-- Android Studio: File > Open эту папку, затем Build > Build APK(s).
-- GitHub: залить папку в репозиторий, workflow «Build APK» соберёт app-debug.apk в Artifacts.
-- Командная строка (нужен Android SDK): `gradle :app:assembleDebug`.
+- `app/` — «Бронь столика», для гостей: сайт брони внутри WebView, кнопка «Хостес» скрыта.
+- `hostess/` — «Хостес», для сотрудников: панель броней с 3D-залом (по умолчанию), схемой сверху и графиком.
+  Можно создавать брони по столам, сажать гостей без брони, менять статусы, закрывать столы.
+  three.js встроен в страницу, интернет не нужен. Экран не гаснет, пока приложение открыто.
+
+Сейчас сервера нет: брони каждого приложения хранятся только на своём телефоне (localStorage).
+Хостес не видит брони, которые гости сделали в гостевом приложении.
+
+Страница хостес собирается из сайта:
+`python3 tools/build_hostess.py app/src/main/assets/index.html three.min.js OrbitControls.js hostess/src/main/assets/index.html`
+(three@0.147.0: `build/three.min.js` и `examples/js/controls/OrbitControls.js`).
+
+Сборка: workflow «Build APK» собирает оба APK и кладёт их в ветку `apk`
+(`coffee-booking.apk` и `coffee-hostess.apk`). Локально: `gradle :app:assembleDebug :hostess:assembleDebug`.
