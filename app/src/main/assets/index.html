@@ -822,10 +822,6 @@ const t2=n=>(tableBy(n)||{seats:2}).seats;
 new ResizeObserver(()=>{if(document.body.classList.contains('hp-on')&&hp.view!=='tl')renderMap()}).observe($('hpPaneMap'));
 setInterval(()=>{if(document.body.classList.contains('hp-on')&&!document.hidden)hpRender()},30000);
 /* подключение к базе */
-/* Общая база броней: Firebase Firestore. Гости пишут без входа и видят только занятость (коллекция slots),
-   хостес входит по почте и паролю и видит всё (коллекция bookings). Если конфиг не задан, работает старый режим. */
-const FB_CONFIG=/*@@FBCONFIG@@*/null;
-const FB_VER='13.3.0';
 /* напоминание гостю за 2 часа: работает в приложении Android (мост AndroidApp), в браузере ничего не делает */
 const REM={on:!!(window.AndroidApp&&AndroidApp.remind),
  at:b=>{const[y,m,d]=b.date.split('-').map(Number);const[h,mi]=b.time.split(':').map(Number);return new Date(y,m-1,d,h,mi).getTime()-2*3600e3},
@@ -834,55 +830,7 @@ const REM={on:!!(window.AndroidApp&&AndroidApp.remind),
  cancel(code){if(REM.on)try{AndroidApp.cancelReminder(String(code))}catch(e){}},
  resync(){if(REM.on)for(const b of mine)REM.add(b)}};
 REM.resync();
-function fbWrap(fs,staffFn){
- const PUB=['kind','date','time','dur','table','status'];
- const pub=d=>{const o={};for(const k of PUB)if(k in d)o[k]=d[k];return o};
- const pair=id=>[fs.collection('bookings').doc(id),fs.collection('slots').doc(id)];
- return{
-  doc(path){const id=String(path).split('/')[1];const[a,b]=pair(id);return{
-   async set(d){const w=fs.batch();w.set(a,d);w.set(b,pub(d));await w.commit()},
-   async update(d){const w=fs.batch();w.update(a,d);const p=pub(d);if(Object.keys(p).length)w.update(b,p);await w.commit()},
-   async delete(){const w=fs.batch();w.delete(a);w.delete(b);await w.commit()}}},
-  collection(name){return fs.collection(name==='bookings'&&!staffFn()?'slots':name)}}}
-function fbLoad(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
-async function fbSdk(){if(window.firebase&&firebase.firestore&&firebase.auth)return true;
- for(const base of['fb/',`https://cdn.jsdelivr.net/npm/firebase@${FB_VER}/`]){
-  try{await fbLoad(base+'firebase-app-compat.js');await fbLoad(base+'firebase-auth-compat.js');await fbLoad(base+'firebase-firestore-compat.js');return true}catch(e){}}
- return false}
-async function fbConnect(){
- if(!await fbSdk()){console.warn('firebase sdk not loaded');return}
- firebase.initializeApp(FB_CONFIG);
- const fs=firebase.firestore();try{await fs.enablePersistence({synchronizeTabs:true})}catch(e){}
- const auth=firebase.auth();let staff=false,newUn=null;
- LIVE.db=fbWrap(fs,()=>staff);LIVE.on=true;$('hpOpen').classList.add('show');
- LIVE.addSite=b=>LIVE.write(b.code,{kind:'booking',code:b.code,date:b.date,time:b.time,dur:DUR,table:b.table,guests:b.guests,name:b.name,phone:b.phone,comment:b.comment,status:'new',source:'site',createdAt:Date.now()},true)
-  .catch(e=>{console.warn('booking',e);$('mText').textContent+=' Не получилось передать бронь в кофейню. Проверьте интернет или позвоните нам.'});
- const resub=()=>{for(const un of LIVE.subs.values())un();LIVE.subs.clear();LIVE.cache.clear();const u=LIVE.users;LIVE.users={};for(const k in u)if(u[k])LIVE.watch(k,u[k])};
- // окно входа для хостес
- const box=document.createElement('div');box.className='hp-sheet';box.id='hpLogin';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-labelledby','hpLT');
- box.innerHTML='<form novalidate id="hpLF"><h3 id="hpLT">Вход для хостес</h3><label>Почта<input type="email" id="lMail" autocomplete="username" inputmode="email"></label><label>Пароль<input type="password" id="lPass" autocomplete="current-password"></label><div class="msg" id="lMsg" role="alert"></div><div class="row"><button type="button" class="ghost" id="lCancel">Закрыть</button><button type="submit" class="pri" id="lGo">Войти</button></div></form>';
- document.body.appendChild(box);box.addEventListener('click',e=>{if(e.target===box)sheet('hpLogin',false)});
- $('lCancel').onclick=()=>sheet('hpLogin',false);
- $('hpLF').onsubmit=async e=>{e.preventDefault();const m=$('lMsg');m.textContent='';$('lGo').disabled=true;
-  try{await auth.signInWithEmailAndPassword($('lMail').value.trim(),$('lPass').value);$('lPass').value='';sheet('hpLogin',false)}
-  catch(err){m.textContent=/network/.test(err&&err.code||'')?'Нет связи с интернетом.':'Неверная почта или пароль.'}
-  finally{$('lGo').disabled=false}};
- const out=document.createElement('button');out.type='button';out.className='ghost';out.id='hpLogout';out.textContent='Выйти';
- $('hpClose').before(out);out.onclick=async()=>{hpClose();await auth.signOut()};
- $('hpOpen').onclick=()=>{if(staff)hpOpen();else{sheet('hpLogin',true);setTimeout(()=>$('lMail').focus(),50)}};
- let first=true;
- auth.onAuthStateChanged(u=>{const was=staff;staff=!!u;
-  if(newUn){newUn();newUn=null;LIVE.newAll=[]}
-  if(staff)newUn=fs.collection('bookings').where('status','==','new').onSnapshot(s=>{const t=todayIso();LIVE.newAll=s.docs.map(d=>clean(d.id,d.data())).filter(e=>e&&e.kind==='booking'&&e.date>=t);
-   for(const ch of s.docChanges())if(ch.type==='added'&&!ch.doc.metadata.hasPendingWrites)LIVE.notify(clean(ch.doc.id,ch.doc.data()));
-   if(document.body.classList.contains('hp-on'))renderStats()},()=>syncState('bad'));
-  if(first){first=false;LIVE.watch('site',st.date);
-   let want='0';try{want=localStorage.getItem('hp-open')}catch(e){}if(staff&&(want==='1'||location.hash==='#hostess'))hpOpen()}
-  else if(was!==staff)resub();
-  if(!staff&&document.body.classList.contains('hp-on'))hpClose();
-  update()})}
-(async()=>{if(FB_CONFIG)return fbConnect();
- if(!window.claude||typeof claude.use!=='function')return;
+(async()=>{ if(!window.claude||typeof claude.use!=='function')return;
  try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);if(!db||!user)return;
   const w=await user.can('data.write');const staff=w===true||(w===null&&await user.canEdit());if(!staff)return;
   LIVE.db=db;LIVE.on=true;$('hpOpen').classList.add('show');LIVE.watch('site',st.date);
