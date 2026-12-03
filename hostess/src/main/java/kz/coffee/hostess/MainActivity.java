@@ -3,8 +3,10 @@ package kz.coffee.hostess;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -40,9 +42,35 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Bridge(), "AndroidApp");
+        ReminderReceiver.restoreAll(this);
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl("file:///android_asset/index.html#hostess");
         setContentView(web);
+    }
+
+    /** Мост для страницы: напоминание хостес за 2 часа до брони. */
+    class Bridge {
+        @JavascriptInterface
+        public void remind(String code, double at, String title, String text) {
+            ReminderReceiver.schedule(MainActivity.this, code, (long) at, title, text);
+            askNotifications();
+        }
+        @JavascriptInterface
+        public void cancelReminder(String code) {
+            ReminderReceiver.cancel(MainActivity.this, code);
+        }
+    }
+
+    private boolean asked = false;
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && !asked) {
+            asked = true;
+            runOnUiThread(() -> {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+            });
+        }
     }
 
     @Override

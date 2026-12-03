@@ -414,8 +414,16 @@ body.hp-on .hp{display:flex}
  var cut=new Date();cut.setDate(cut.getDate()-90);cut=cut.toISOString().slice(0,10);
  for(var k in data)if(data[k]&&data[k].date&&data[k].date<cut)delete data[k];
  var subs=[];
+ setTimeout(function(){for(var k in data)rem(k)},1500);
  function copy(o){return JSON.parse(JSON.stringify(o))}
  function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){var er=new Error('quota');er.code='quota_exceeded';throw er}}
+ /* напоминание хостес за 2 часа до брони (мост AndroidApp в приложении) */
+ function rem(id){var A=window.AndroidApp;if(!A||!A.remind)return;var d=data[id];
+  try{if(!d||d.kind==='block'||(d.status!=='new'&&d.status!=='confirmed')||!/^\d{4}-\d{2}-\d{2}$/.test(d.date||'')||!/^\d{2}:\d{2}$/.test(d.time||'')){A.cancelReminder(id);return}
+   var p=d.date.split('-'),t=d.time.split(':');var at=new Date(+p[0],p[1]-1,+p[2],+t[0],+t[1]).getTime()-2*3600e3;
+   if(at<=Date.now()){A.cancelReminder(id);return}
+   var g=+d.guests||1;
+   A.remind(id,at,'Бронь в '+d.time+' · стол '+d.table,(d.name||'Гость')+', '+g+' '+(g%10===1&&g%100!==11?'гость':g%10>=2&&g%10<=4&&(g%100<10||g%100>=20)?'гостя':'гостей')+(d.phone?'. Тел. '+d.phone:'')+(d.comment?'. '+d.comment:''))}catch(e){}}
  function snapDoc(id,obj,pending){return{id:id,data:function(){return copy(obj)},metadata:{hasPendingWrites:!!pending}}}
  function emit(s,pending){var now=new Set(),docs=[],ch=[];
   for(var id in data){var d=data[id];if(d&&d[s.f]===s.v){now.add(id);var sd=snapDoc(id,d,pending);docs.push(sd);ch.push({type:s.ids.has(id)?'modified':'added',doc:sd})}}
@@ -427,9 +435,9 @@ body.hp-on .hp{display:flex}
    setTimeout(function(){if(s.live)emit(s,false)},0);
    return function(){s.live=false;subs=subs.filter(function(x){return x!==s})}}}}}},
   doc:function(path){var id=String(path).split('/').pop();return{
-   set:function(o){return Promise.resolve().then(function(){data[id]=copy(o);save();changed()})},
-   update:function(o){return Promise.resolve().then(function(){if(!data[id])throw new Error('not found');Object.assign(data[id],copy(o));save();changed()})},
-   delete:function(){return Promise.resolve().then(function(){delete data[id];save();changed()})}}}};
+   set:function(o){return Promise.resolve().then(function(){data[id]=copy(o);save();rem(id);changed()})},
+   update:function(o){return Promise.resolve().then(function(){if(!data[id])throw new Error('not found');Object.assign(data[id],copy(o));save();rem(id);changed()})},
+   delete:function(){return Promise.resolve().then(function(){delete data[id];save();rem(id);changed()})}}}};
  var user={can:function(){return Promise.resolve(true)},canEdit:function(){return Promise.resolve(true)}};
  window.claude={use:function(n){return Promise.resolve(n==='db'?db:n==='user'?user:null)}};
  try{localStorage.setItem('hp-open','1')}catch(e){}
@@ -1727,7 +1735,7 @@ $('form').onsubmit=e=>{e.preventDefault();const err=$('err');const name=$('name'
  const t=tables.find(x=>x.num===st.table);if(busy(t)){err.textContent='Этот стол только что заняли, выберите другой.';update();return}
  const code='B-'+Math.random().toString(36).slice(2,6).toUpperCase();
  const b={code,date:st.date,time:st.time,table:t.num,zone:t.zone,guests:st.guests,name,phone:$('phone').value,comment:$('comment').value.trim()};
- mine.push(b);saveMine();if(LIVE.on)LIVE.addSite(b);err.textContent='';
+ mine.push(b);saveMine();if(LIVE.on)LIVE.addSite(b);REM.add(b);err.textContent='';
  $('mCode').textContent=code;$('mText').textContent=`${name}, ждём вас ${fmtDate(b.date)} в ${b.time}. Стол ${b.table}, ${b.zone.toLowerCase()}, гостей: ${b.guests}.`;
  $('modal').classList.add('show');$('mClose').focus();st.table=null;update();renderMine()};
 $('mClose').onclick=()=>{$('modal').classList.remove('show');$('mine').scrollIntoView({behavior:reduce?'auto':'smooth'})};
@@ -1735,7 +1743,7 @@ $('modal').addEventListener('keydown',e=>{if(e.key==='Escape')$('mClose').click(
 function renderMine(){const L=$('mineList');const list=[...mine].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  if(!list.length){L.innerHTML='<p class="empty">Пока броней нет. Выберите стол выше, и бронь появится здесь.</p>';return}
  L.innerHTML=list.map(b=>`<div class="bk"><div><b>Стол ${esc(b.table)}</b><small>${esc(fmtDate(b.date))}, ${esc(b.time)} · гостей: ${esc(b.guests)}</small><small>Код ${esc(b.code)} · ${esc(b.name)}</small></div><button type="button" data-c="${esc(b.code)}">Отменить</button></div>`).join('')}
-$('mineList').onclick=e=>{const b=e.target.closest('button');if(!b)return;LIVE.cancelCode(b.dataset.c);mine=mine.filter(x=>x.code!==b.dataset.c);saveMine();renderMine();update()};
+$('mineList').onclick=e=>{const b=e.target.closest('button');if(!b)return;LIVE.cancelCode(b.dataset.c);REM.cancel(b.dataset.c);mine=mine.filter(x=>x.code!==b.dataset.c);saveMine();renderMine();update()};
 
 /* ---------- общая база броней: сайт + панель хостес ---------- */
 const DUR=120,OPEN=8*60,CLOSE=23*60;
@@ -1964,7 +1972,15 @@ const t2=n=>(tableBy(n)||{seats:2}).seats;
 new ResizeObserver(()=>{if(document.body.classList.contains('hp-on')&&hp.view!=='tl')renderMap()}).observe($('hpPaneMap'));
 setInterval(()=>{if(document.body.classList.contains('hp-on')&&!document.hidden)hpRender()},30000);
 /* подключение к базе */
-(async()=>{if(!window.claude||typeof claude.use!=='function')return;
+/* напоминание гостю за 2 часа: работает в приложении Android (мост AndroidApp), в браузере ничего не делает */
+const REM={on:!!(window.AndroidApp&&AndroidApp.remind),
+ at:b=>{const[y,m,d]=b.date.split('-').map(Number);const[h,mi]=b.time.split(':').map(Number);return new Date(y,m-1,d,h,mi).getTime()-2*3600e3},
+ add(b){if(!REM.on)return;const at=REM.at(b);if(!(at>Date.now()))return;
+  try{AndroidApp.remind(String(b.code),at,'Бронь через 2 часа',`Ждём вас сегодня в ${b.time}. Стол ${b.table}, гостей: ${b.guests}. Код ${b.code}.`)}catch(e){}},
+ cancel(code){if(REM.on)try{AndroidApp.cancelReminder(String(code))}catch(e){}},
+ resync(){if(REM.on)for(const b of mine)REM.add(b)}};
+REM.resync();
+(async()=>{ if(!window.claude||typeof claude.use!=='function')return;
  try{const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);if(!db||!user)return;
   const w=await user.can('data.write');const staff=w===true||(w===null&&await user.canEdit());if(!staff)return;
   LIVE.db=db;LIVE.on=true;$('hpOpen').classList.add('show');LIVE.watch('site',st.date);
